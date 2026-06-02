@@ -37,6 +37,6 @@ install it from there. To install manually:
    target's-target marker.
 3. Close settings — markers appear overhead as you track targets.
 
-> **Note:** `settings.lua` is generated at runtime and holds your personal
-> configuration. It is intentionally excluded from this repository (see
-> `.gitignore`).
+> **Note:** Settings are stored through the Classic Addon Manager's settings
+> system (`api.GetSettings` / `api.SaveSettings`), so there's no settings file
+> to ship or back up — fresh installs start cleanly with sensible defaults.

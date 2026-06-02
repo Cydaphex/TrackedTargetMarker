@@ -2,7 +2,7 @@ local api = require("api")
 
 local crosshair = {
     name = "TrackedTargetMarker",
-    version = "4.6",
+    version = "4.7",
     author = "Kraken & Cydaphex",
     desc = "Overhead markers for the targets you track and the targets they're targeting."
 }
@@ -21,7 +21,7 @@ local optBtn, optBtnBg, optClickBtn, settingsPanel
 local settingsOpen = false
 
 -- Settings persistence
-local SETTINGS_PATH = "TrackedTargetMarker/settings.lua"
+local SETTINGS_ID = "TrackedTargetMarker"
 
 local SYMBOL_PRESETS = { "▼", "●", "◆", "★", "♥", "×", "◎", "▲", "○", "■" }
 
@@ -36,7 +36,7 @@ local COLOR_PRESETS = {
     {name = "Orange",  r = 1,   g = 0.5, b = 0},
 }
 
-local settings = {
+local defaultSettings = {
     showWatchMarker = true,
     showTargetMarker = true,
     watchColorIdx = 2,
@@ -50,6 +50,8 @@ local settings = {
     optBtnX = nil,
     optBtnY = nil,
 }
+
+local settings = {}
 
 local uiRefs = {}
 
@@ -110,16 +112,15 @@ local function SaveSettings()
         settings.optBtnX = x
         settings.optBtnY = y
     end
-    api.File:Write(SETTINGS_PATH, settings)
+    api.SaveSettings()
 end
 
 local function LoadSettings()
-    local saved = api.File:Read(SETTINGS_PATH)
-    if saved then
-        for k, v in pairs(saved) do
-            settings[k] = v
-        end
+    local saved = api.GetSettings(SETTINGS_ID) or {}
+    for k, v in pairs(defaultSettings) do
+        if saved[k] == nil then saved[k] = v end
     end
+    settings = saved
 end
 
 local function GetColor(idx)
@@ -538,7 +539,7 @@ local function Load()
     CreateSettingsPanel()
 
     api.On("UPDATE", OnUpdate)
-    api.Log:Info("TrackedTargetMarker v4.6 loaded.")
+    api.Log:Info("TrackedTargetMarker v4.7 loaded.")
 end
 
 local function Unload()
