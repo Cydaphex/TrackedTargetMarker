@@ -1,0 +1,9 @@
+# Runtime data — per-user settings written by the addon at runtime.
+settings.lua
+
+# Editor / OS noise
+position.txt
+*.bak
+*.tmp
+Thumbs.db
+desktop.ini
