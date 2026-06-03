@@ -37,6 +37,6 @@ install it from there. To install manually:
    target's-target marker.
 3. Close settings — markers appear overhead as you track targets.
 
-> **Note:** Settings are stored through the Classic Addon Manager's settings
-> system (`api.GetSettings` / `api.SaveSettings`), so there's no settings file
-> to ship or back up — fresh installs start cleanly with sensible defaults.
+> **Note:** Settings are stored through the ArcheAge addon API's built-in
+> settings store (`api.GetSettings` / `api.SaveSettings`), so there's no settings
+> file to ship or back up — fresh installs start with sensible defaults.
