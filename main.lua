@@ -2,7 +2,7 @@ local api = require("api")
 
 local crosshair = {
     name = "TrackedTargetMarker",
-    version = "4.7",
+    version = "4.8",
     author = "Kraken & Cydaphex",
     desc = "Overhead markers for the targets you track and the targets they're targeting."
 }
@@ -16,8 +16,8 @@ local targetMarkerCanvas, targetMarkerArrow
 local prevWatchPos = ""
 local prevTargetPos = ""
 
--- Detached options button + settings panel
-local optBtn, optBtnBg, optClickBtn, settingsPanel
+-- Settings panel (opened from the ESC menu's "Addon Options" list)
+local settingsPanel
 local settingsOpen = false
 
 -- Settings persistence
@@ -47,8 +47,6 @@ local defaultSettings = {
     targetSize = 30,
     watchOffset = 75,
     targetOffset = 75,
-    optBtnX = nil,
-    optBtnY = nil,
 }
 
 local settings = {}
@@ -107,11 +105,6 @@ local function MakeDraggable(handle, window, onStop)
 end
 
 local function SaveSettings()
-    if optBtn then
-        local x, y = optBtn:GetOffset()
-        settings.optBtnX = x
-        settings.optBtnY = y
-    end
     api.SaveSettings()
 end
 
@@ -254,14 +247,51 @@ local function OnUpdate(dt)
     end
 end
 
-local function UpdateOptBtnGlow()
-    if optClickBtn then
-        if settingsOpen then
-            optClickBtn:SetTextColor(0, 1, 0, 1)
-        else
-            optClickBtn:SetTextColor(0.5, 0.5, 0.5, 1)
+-- Register this addon in the ESC menu's shared "Addon Options" list. This is a
+-- community convention ("michaelClient"): the first addon to load builds the
+-- panel on the system config frame, the rest append their button. Mirrored from
+-- iykyk verbatim so TrackedTargetMarker shows up in the same list. Clicking the
+-- entry runs openFn (which toggles the settings panel).
+local function CreateEscMenuLauncher(openFn)
+    local ok, configMenu = pcall(function() return ADDON:GetContent(UIC.SYSTEM_CONFIG_FRAME) end)
+    if not ok or not configMenu then return end
+
+    if configMenu.michaelClient == nil then
+        local mc = configMenu:CreateChildWidget("label", "michaelClient", 0, true)
+        mc:AddAnchor("TOPLEFT", configMenu, -110, 5)
+        mc:SetExtent(110, 28)
+        mc:SetText("Addon Options")
+        configMenu.michaelClient = mc
+        configMenu.michaelClient.addons = {}
+        mc.bg = mc:CreateNinePartDrawable("ui/common/tab_list.dds", "background")
+        mc.bg:SetTextureInfo("bg_quest")
+        mc.bg:SetColor(0, 0, 0, 0.5)
+        mc.bg:AddAnchor("TOPLEFT", mc, 0, 0)
+        mc.bg:AddAnchor("BOTTOMRIGHT", mc, 0, 0)
+        mc.addonCount = 0
+        function configMenu.michaelClient:AddAddon(title, callback)
+            self.addonCount = self.addonCount + 1
+            if not self.addons[title] then
+                local btn = self:CreateChildWidget("button", title, 0, true)
+                btn:SetText(title)
+                btn:AddAnchor("TOPLEFT", self, 5, self.addonCount * 30)
+                btn:SetExtent(100, 28)
+                btn:SetHandler("OnClick", function() callback() end)
+                btn.bg = btn:CreateNinePartDrawable("ui/common/tab_list.dds", "background")
+                btn.bg:SetTextureInfo("bg_quest")
+                btn.bg:SetColor(0, 0, 0, 0.5)
+                btn.bg:AddAnchor("TOPLEFT", btn, 0, 0)
+                btn.bg:AddAnchor("BOTTOMRIGHT", btn, 0, 0)
+                self.addons[title] = btn
+            end
+            self.bg:SetExtent(self.bg:GetWidth(), self.addonCount * 30)
+            self.bg:RemoveAllAnchors()
+            self.bg:AddAnchor("TOPLEFT", self, 0, 0)
+            self.bg:AddAnchor("BOTTOMRIGHT", self, 0, self.addonCount * 30 + 10)
         end
     end
+
+    configMenu.michaelClient:AddAddon("Track Target", openFn)
 end
 
 -- ============================================================================
@@ -296,7 +326,7 @@ local function CreateSettingsPanel()
     closeBtn:SetText("X"); closeBtn:SetExtent(26, 22)
     closeBtn:AddAnchor("TOPRIGHT", settingsPanel, -2, 2)
     SetSolidTextColor(closeBtn, 0.7, 0.7, 0.7, 1)
-    closeBtn:SetHandler("OnClick", function() settingsPanel:Show(false); settingsOpen = false; UpdateOptBtnGlow() end)
+    closeBtn:SetHandler("OnClick", function() settingsPanel:Show(false); settingsOpen = false end)
 
     -- GRID SYSTEM: X-coordinate for the left edge of buttons
     local CX = 140 
@@ -494,7 +524,7 @@ local function CreateSettingsPanel()
     local doneBtn = settingsPanel:CreateChildWidget("button", "ttDone", 0, true)
     doneBtn:SetText("Done"); doneBtn:SetExtent(80, 24); doneBtn:AddAnchor("BOTTOM", settingsPanel, 0, -10)
     SetSolidTextColor(doneBtn, 1, 1, 1, 1)
-    doneBtn:SetHandler("OnClick", function() settingsPanel:Show(false); settingsOpen = false; UpdateOptBtnGlow() end)
+    doneBtn:SetHandler("OnClick", function() settingsPanel:Show(false); settingsOpen = false end)
 
     RefreshSettingsUI()
 end
@@ -523,28 +553,21 @@ local function Load()
     local tc = GetColor(settings.targetColorIdx)
     targetMarkerArrow.style:SetFontSize(settings.targetSize); targetMarkerArrow.style:SetColor(tc.r, tc.g, tc.b, 1)
 
-    optBtn = api.Interface:CreateEmptyWindow("TTMBtn", "UIParent")
-    optBtn:Show(true); optBtn:SetExtent(50, 24)
-    if settings.optBtnX then optBtn:AddAnchor("TOPLEFT", "UIParent", settings.optBtnX, settings.optBtnY)
-    else optBtn:AddAnchor("LEFT", "UIParent", 20, -60) end
-    optBtnBg = CreateBackdrop(optBtn, 0.15, 0.15, 0.15, 0.9)
-
-    optClickBtn = optBtn:CreateChildWidget("button", "TTMToggle", 0, true)
-    optClickBtn:AddAnchor("TOPLEFT", optBtn, 0, 0); optClickBtn:AddAnchor("BOTTOMRIGHT", optBtn, 0, 0)
-    optClickBtn:SetText("TTM")
-    optClickBtn:SetTextColor(0.5, 0.5, 0.5, 1)
-    MakeDraggable(optClickBtn, optBtn, SaveSettings)
-    optClickBtn:SetHandler("OnClick", function() settingsOpen = not settingsOpen; settingsPanel:Show(settingsOpen); if settingsOpen then RefreshSettingsUI() end; UpdateOptBtnGlow() end)
-
     CreateSettingsPanel()
 
+    -- Open settings from the ESC menu's "Addon Options" list instead of a floating button.
+    CreateEscMenuLauncher(function()
+        settingsOpen = not settingsOpen
+        settingsPanel:Show(settingsOpen)
+        if settingsOpen then RefreshSettingsUI() end
+    end)
+
     api.On("UPDATE", OnUpdate)
-    api.Log:Info("TrackedTargetMarker v4.7 loaded.")
+    api.Log:Info("TrackedTargetMarker v4.8 loaded.")
 end
 
 local function Unload()
     api.On("UPDATE", function() return end)
-    if optBtn then optBtn:Show(false); optBtn = nil end
     if settingsPanel then settingsPanel:Show(false); settingsPanel = nil end
     if watchMarkerCanvas then watchMarkerCanvas:Show(false); watchMarkerCanvas = nil end
     if targetMarkerCanvas then targetMarkerCanvas:Show(false); targetMarkerCanvas = nil end

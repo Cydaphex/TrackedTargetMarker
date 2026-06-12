@@ -15,9 +15,8 @@ who they're on (great for assisting, peeling, and focus-firing).
 - **Fully customizable** per marker — pick the symbol, color, and size
   independently for each.
 - Symbol presets: `▼ ● ◆ ★ ♥ × ◎ ▲ ○ ■`.
-- **Floating "TTM" button** (always visible) — click to open/close the settings
-  panel. **Shift + drag** to reposition it; its spot is remembered.
-- The button glows green while the settings panel is open, grey when closed.
+- **Settings live in the ESC menu** — press **Esc** and choose
+  **Addon Options → Track Target** to open the settings panel. No floating button.
 - Settings persist between sessions.
 
 ## Installation
@@ -32,7 +31,7 @@ install it from there. To install manually:
 
 ## Usage
 
-1. Click the **TTM** button to open settings.
+1. Press **Esc** and choose **Addon Options → Track Target** to open settings.
 2. Choose the symbol, color, and size for the tracked-target marker and the
    target's-target marker.
 3. Close settings — markers appear overhead as you track targets.
