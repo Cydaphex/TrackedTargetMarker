@@ -2,7 +2,7 @@ local api = require("api")
 
 local crosshair = {
     name = "TrackedTargetMarker",
-    version = "4.8",
+    version = "5.0",
     author = "Kraken & Cydaphex",
     desc = "Overhead markers for the targets you track and the targets they're targeting."
 }
@@ -15,6 +15,7 @@ local watchMarkerCanvas, watchMarkerArrow
 local targetMarkerCanvas, targetMarkerArrow
 local prevWatchPos = ""
 local prevTargetPos = ""
+local ttmUpdateFrame  -- widget that drives the per-frame OnUpdate loop
 
 -- Settings panel (opened from the ESC menu's "Addon Options" list)
 local settingsPanel
@@ -183,11 +184,21 @@ end
 --  ON UPDATE
 -- ============================================================================
 
-local function OnUpdate(dt)
+-- The 2026-06-18 API lockdown can make GetUnitScreenPosition() THROW (not just
+-- return nil) on now-restricted tokens like the watchtarget chain. Route every
+-- position read through this wrapper so a throw degrades to "no position this
+-- frame" (the marker hides, the loop survives) instead of killing the loop.
+local function SafeScreenPos(token)
+    local ok, x, y, z = pcall(function() return api.Unit:GetUnitScreenPosition(token) end)
+    if ok then return x, y, z end
+    return nil
+end
+
+local function RunMarkers(dt)
     -- Markers logic
     if settings.showWatchMarker and watchMarkerCanvas then
         if watchFrame and watchFrame:IsVisible() then
-            local x, y, z = api.Unit:GetUnitScreenPosition("watchtarget")
+            local x, y, z = SafeScreenPos("watchtarget")
             if x and y and x ~= 0 then
                 local pos = x .. "," .. y .. "," .. z
                 if pos ~= prevWatchPos then
@@ -212,39 +223,47 @@ local function OnUpdate(dt)
     if settings.showTargetMarker and targetMarkerCanvas then
         local shown = false
         if watchFrame and watchFrame:IsVisible() then
-            -- Skip if tracked target has no target or is targeting themselves
-            local wttId = api.Unit:GetUnitId("watchtargettarget") or api.Unit:GetUnitId("watchtarget_target")
-            local wtId = api.Unit:GetUnitId("watchtarget")
-            if not wttId or wttId == 0 or wttId == wtId then
-                -- no valid target's target, skip
-            else
-            local x, y, z = api.Unit:GetUnitScreenPosition("watchtargettarget")
+            -- The watched unit's target. The 2026-06-18 API lockdown blocks
+            -- GetUnitId() resolution on watchtarget chains, so the old id-based
+            -- validity gate always failed and this marker stopped drawing. But
+            -- GetUnitScreenPosition() on the chain tokens STILL works, so drive
+            -- the marker straight off the screen position instead.
+            local x, y, z = SafeScreenPos("watchtargettarget")
             if not x or x == 0 then
-                x, y, z = api.Unit:GetUnitScreenPosition("watchtarget_target")
-            end
-            if not x or x == 0 then
-                local myTargetId = api.Unit:GetUnitId("target")
-                local callerTargetId = api.Unit:GetUnitId("watchtargettarget") or api.Unit:GetUnitId("watchtarget_target")
-                if myTargetId and callerTargetId and myTargetId == callerTargetId and myTargetId ~= 0 then
-                    x, y, z = api.Unit:GetUnitScreenPosition("target")
-                end
+                x, y, z = SafeScreenPos("watchtarget_target")
             end
             if x and y and x ~= 0 then
-                local pos = x .. "," .. y .. "," .. z
-                if pos ~= prevTargetPos then
-                    targetMarkerCanvas:RemoveAllAnchors()
-                    targetMarkerCanvas:AddAnchor("BOTTOM", "UIParent", "TOPLEFT", x, y - settings.targetOffset)
-                    prevTargetPos = pos
+                -- Skip when the chain collapses onto the watched unit itself
+                -- (no target / self-target) — the position matches the watch
+                -- marker and would just stack on top of it. We can't compare
+                -- ids anymore, so compare screen positions: distinct units
+                -- differ in depth (z); the same unit reads identically.
+                local wx, wy, wz = SafeScreenPos("watchtarget")
+                local sameUnit = wx and math.abs(x - wx) < 2 and math.abs(y - wy) < 2
+                    and math.abs((z or 0) - (wz or 0)) < 0.5
+                if not sameUnit then
+                    local pos = x .. "," .. y .. "," .. z
+                    if pos ~= prevTargetPos then
+                        targetMarkerCanvas:RemoveAllAnchors()
+                        targetMarkerCanvas:AddAnchor("BOTTOM", "UIParent", "TOPLEFT", x, y - settings.targetOffset)
+                        prevTargetPos = pos
+                    end
+                    shown = true
                 end
-                shown = true
             end
-            end -- else (valid target's target)
         end
         if shown then targetMarkerCanvas:Show(true) else targetMarkerCanvas:Show(false); prevTargetPos = "" end
     elseif targetMarkerCanvas then
         targetMarkerCanvas:Show(false)
         prevTargetPos = ""
     end
+end
+
+-- Guarded entry point: if anything in RunMarkers throws (e.g. a restricted API
+-- on a now-blocked token), the pcall keeps the per-frame handler alive instead
+-- of letting one bad frame kill the loop and freeze the markers.
+local function OnUpdate(self, dt)
+    pcall(RunMarkers, dt)
 end
 
 -- Register this addon in the ESC menu's shared "Addon Options" list. This is a
@@ -562,12 +581,25 @@ local function Load()
         if settingsOpen then RefreshSettingsUI() end
     end)
 
-    api.On("UPDATE", OnUpdate)
-    api.Log:Info("TrackedTargetMarker v4.8 loaded.")
+    -- Drive the per-frame loop off a widget OnUpdate handler instead of
+    -- api.On("UPDATE"). The api.On UPDATE callback starves to ~1fps while a
+    -- target is held, which froze the markers; CombatLogPro uses this
+    -- widget-OnUpdate pattern and never stalls. The driver is a 1x1 shown window
+    -- with no drawables: it ticks every frame yet draws nothing.
+    ttmUpdateFrame = api.Interface:CreateEmptyWindow("ttmUpdate")
+    ttmUpdateFrame:SetExtent(1, 1)
+    ttmUpdateFrame:AddAnchor("TOPLEFT", "UIParent", "TOPLEFT", 0, 0)
+    ttmUpdateFrame:Show(true)
+    ttmUpdateFrame:SetHandler("OnUpdate", OnUpdate)
+    api.Log:Info("TrackedTargetMarker v5.0 loaded.")
 end
 
 local function Unload()
-    api.On("UPDATE", function() return end)
+    if ttmUpdateFrame then
+        ttmUpdateFrame:SetHandler("OnUpdate", function() return end)
+        ttmUpdateFrame:Show(false)
+        ttmUpdateFrame = nil
+    end
     if settingsPanel then settingsPanel:Show(false); settingsPanel = nil end
     if watchMarkerCanvas then watchMarkerCanvas:Show(false); watchMarkerCanvas = nil end
     if targetMarkerCanvas then targetMarkerCanvas:Show(false); targetMarkerCanvas = nil end
